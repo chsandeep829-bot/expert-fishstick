@@ -1,6 +1,6 @@
 # Expert Fishstick
 
-React + Vite sign-in frontend connected to Sandeep Auth through Cloudflare Pages Functions.
+React + Vite sign-in frontend deployed as a Cloudflare Worker with static assets and server-side Sandeep Auth API routes.
 
 ## Features
 
@@ -9,9 +9,9 @@ React + Vite sign-in frontend connected to Sandeep Auth through Cloudflare Pages
 - Google sign-in using Firebase's browser popup, followed by Sandeep Auth's `POST /api/v1/auth/oauth` token exchange.
 - A success / thank-you screen after a successful sign-in.
 
-## Cloudflare Pages environment variables
+## Cloudflare Worker runtime secrets
 
-Set these as **server-side environment variables** for Production and Preview:
+In **Workers & Pages → expert-fishstick → Settings → Variables and secrets → Production**, add these as encrypted runtime secrets/variables:
 
 - `SANDEEP_AUTH_BASE_URL` — use the HTTPS origin, `https://authentication.cloud.run`.
 - `SANDEEP_AUTH_API_KEY` — your Sandeep Auth API key.
@@ -19,7 +19,7 @@ Set these as **server-side environment variables** for Production and Preview:
 
 Never put the API secret in React/Vite variables, source files, commits, or client-side `VITE_*` variables. The API key and secret are added only by Pages Functions. The public Firebase configuration is fetched from Sandeep Auth's `GET /api/v1/auth/config` endpoint using the API key.
 
-The Pages Functions reject non-HTTPS upstream URLs to protect credentials in transit. The documentation lists HTTP as the canonical base URL but also lists HTTPS as an allowed API origin; this project uses HTTPS for server-to-server calls.
+The Worker API handlers reject non-HTTPS upstream URLs to protect credentials in transit. The documentation lists HTTP as the canonical base URL but also lists HTTPS as an allowed API origin; this project uses HTTPS for server-to-server calls.
 
 ## Required Sandeep Auth project settings
 
@@ -47,7 +47,7 @@ Add your deployed app origin to the authorized JavaScript origins. If you use th
 
 ## Local development
 
-Vite alone does not execute Cloudflare Pages Functions. Use the Cloudflare Pages local development workflow (Wrangler) with the server-side variables configured locally. Never commit real credentials.
+Run `npm run build` then `npx wrangler dev` for local development, with the server-side variables configured locally. Deploy with `npm run build` and `npx wrangler deploy`. The `wrangler.toml` file connects `dist` as the `ASSETS` binding and sends `/api/*` requests through the Worker first. Never commit real credentials.
 
 ## Notes
 
