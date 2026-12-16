@@ -12,6 +12,16 @@ type ApiResult = {
 
 type Mode = 'signin' | 'signup' | 'forgot';
 
+async function readApiResult(response: Response): Promise<ApiResult> {
+  const raw = await response.text();
+  try {
+    return JSON.parse(raw) as ApiResult;
+  } catch {
+    const contentType = response.headers.get('content-type') || 'unknown content type';
+    throw new Error(`Authentication API returned a non-JSON response (HTTP ${response.status}, ${contentType}). Check the Expert Fishstick Worker route and Sandeep Auth base URL.`);
+  }
+}
+
 export function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,11 +60,11 @@ export function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const result = (await response.json().catch(() => ({}))) as ApiResult;
+      const result = await readApiResult(response);
       if (!response.ok) {
         throw new Error(result.message || result.error || (mode === 'forgot'
           ? 'Could not request password reset.'
-          : mode === 'signup' ? 'Account creation failed.' : 'Sign-in failed. Please check your details.'));
+          : mode === 'signup' ? 'Account creation failed.' : 'Sign-in failed. Please check your details.') + ` (HTTP ${response.status})`);
       }
 
       if (mode === 'forgot') {
@@ -77,9 +87,9 @@ export function App() {
     setIsError(false);
     try {
       const configResponse = await fetch('/api/auth/config', { cache: 'no-store' });
-      const config = (await configResponse.json()) as ApiResult;
+      const config = await readApiResult(configResponse);
       if (!configResponse.ok || !config.authConfig) {
-        throw new Error(config.message || config.error || 'Could not load Google sign-in configuration.');
+        throw new Error(config.message || config.error || `Could not load Google sign-in configuration (HTTP ${configResponse.status}).`);
       }
       if (config.providers?.google === false) {
         throw new Error('Google sign-in is disabled in your Sandeep Auth project settings.');
@@ -92,9 +102,9 @@ export function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: 'google', idToken }),
       });
-      const result = (await exchange.json().catch(() => ({}))) as ApiResult;
+      const result = await readApiResult(exchange);
       if (!exchange.ok) {
-        throw new Error(result.message || result.error || 'Google sign-in could not be completed.');
+        throw new Error(result.message || result.error || `Google sign-in could not be completed (HTTP ${exchange.status}).`);
       }
       setSignedInEmail(result.user?.email || credential.user.email || '');
       setSignedIn(true);
