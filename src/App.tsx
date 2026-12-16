@@ -2,15 +2,24 @@ import { FormEvent, useState } from 'react';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 
-type ApiResult = { message?: string; error?: string; user?: { email?: string }; authConfig?: { apiKey: string; authDomain: string; projectId: string }; providers?: { google?: boolean; passwordRecovery?: boolean } };
+type ApiResult = {
+  message?: string;
+  error?: string;
+  user?: { email?: string; displayName?: string };
+  authConfig?: { apiKey: string; authDomain: string; projectId: string };
+  providers?: { google?: boolean; emailPassword?: boolean; passwordRecovery?: boolean };
+};
+
+type Mode = 'signin' | 'signup' | 'forgot';
 
 export function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [isError, setIsError] = useState(false);
-  const [mode, setMode] = useState<'signin' | 'forgot'>('signin');
+  const [mode, setMode] = useState<Mode>('signin');
   const [signedIn, setSignedIn] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState('');
 
@@ -21,14 +30,33 @@ export function App() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true); setNotice(''); setIsError(false);
+    setBusy(true);
+    setNotice('');
+    setIsError(false);
     try {
-      const response = await fetch(mode === 'forgot' ? '/api/auth/password-reset' : '/api/auth/signin', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'forgot' ? { email, continueUrl: window.location.origin + '/login' } : { email, password }),
+      const endpoint = mode === 'forgot'
+        ? '/api/auth/password-reset'
+        : mode === 'signup'
+          ? '/api/auth/signup'
+          : '/api/auth/signin';
+      const payload = mode === 'forgot'
+        ? { email, continueUrl: window.location.origin + '/login' }
+        : mode === 'signup'
+          ? { email, password, displayName: displayName.trim() || undefined }
+          : { email, password };
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
       const result = (await response.json().catch(() => ({}))) as ApiResult;
-      if (!response.ok) throw new Error(result.message || result.error || (mode === 'forgot' ? 'Could not request password reset.' : 'Sign-in failed. Please check your details.'));
+      if (!response.ok) {
+        throw new Error(result.message || result.error || (mode === 'forgot'
+          ? 'Could not request password reset.'
+          : mode === 'signup' ? 'Account creation failed.' : 'Sign-in failed. Please check your details.'));
+      }
+
       if (mode === 'forgot') {
         setNotice(result.message || 'If an account exists for this email, password reset instructions have been sent.');
       } else {
@@ -36,43 +64,77 @@ export function App() {
         setPassword('');
         setSignedIn(true);
       }
-    } catch (error) { showError(error); }
-    finally { setBusy(false); }
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleGoogleSignIn() {
-    setBusy(true); setNotice(''); setIsError(false);
+    setBusy(true);
+    setNotice('');
+    setIsError(false);
     try {
       const configResponse = await fetch('/api/auth/config', { cache: 'no-store' });
       const config = (await configResponse.json()) as ApiResult;
-      if (!configResponse.ok || !config.authConfig) throw new Error(config.message || config.error || 'Could not load Google sign-in configuration.');
-      if (config.providers?.google === false) throw new Error('Google sign-in is disabled in your Sandeep Auth project settings.');
+      if (!configResponse.ok || !config.authConfig) {
+        throw new Error(config.message || config.error || 'Could not load Google sign-in configuration.');
+      }
+      if (config.providers?.google === false) {
+        throw new Error('Google sign-in is disabled in your Sandeep Auth project settings.');
+      }
       const firebaseApp = getApps().length ? getApp() : initializeApp(config.authConfig);
       const credential = await signInWithPopup(getAuth(firebaseApp), new GoogleAuthProvider());
       const idToken = await credential.user.getIdToken();
       const exchange = await fetch('/api/auth/oauth', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: 'google', idToken }),
       });
       const result = (await exchange.json().catch(() => ({}))) as ApiResult;
-      if (!exchange.ok) throw new Error(result.message || result.error || 'Google sign-in could not be completed.');
+      if (!exchange.ok) {
+        throw new Error(result.message || result.error || 'Google sign-in could not be completed.');
+      }
       setSignedInEmail(result.user?.email || credential.user.email || '');
       setSignedIn(true);
-    } catch (error) { showError(error); }
-    finally { setBusy(false); }
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changeMode(nextMode: Mode) {
+    setMode(nextMode);
+    setNotice('');
+    setIsError(false);
   }
 
   function returnToSignIn() {
-    setSignedIn(false); setMode('signin'); setNotice(''); setPassword('');
+    setSignedIn(false);
+    setMode('signin');
+    setNotice('');
+    setPassword('');
+    setDisplayName('');
   }
+
+  const heading = mode === 'forgot'
+    ? 'Reset your password'
+    : mode === 'signup' ? 'Create your account' : 'Sign in to your account';
+
+  const description = mode === 'forgot'
+    ? 'Enter your email and we will send password reset instructions.'
+    : mode === 'signup' ? 'Create an account to get started with Expert Fishstick.'
+    : 'Enter your email address and password to continue.';
 
   return (
     <main className="page-shell">
       <header className="topbar"><a className="brand" href="/" aria-label="Expert Fishstick home"><span className="brand-mark">EF</span><span>Expert Fishstick</span></a></header>
       {signedIn ? (
         <section className="success-layout" aria-live="polite"><div className="success-card">
-          <div className="success-icon" aria-hidden="true">✓</div><span className="form-kicker">SIGN-IN SUCCESSFUL</span>
-          <h1>Thank you!</h1><p>You have successfully signed in to Expert Fishstick.</p>
+          <div className="success-icon" aria-hidden="true">✓</div><span className="form-kicker">AUTHENTICATION SUCCESSFUL</span>
+          <h1>Thank you!</h1><p>You have successfully {mode === 'signup' ? 'created your account' : 'signed in'} to Expert Fishstick.</p>
           {signedInEmail && <div className="signed-in-email">{signedInEmail}</div>}
           <button className="secondary-button" type="button" onClick={returnToSignIn}>Back to sign-in</button>
         </div></section>
@@ -84,18 +146,22 @@ export function App() {
           </div>
           <div className="form-panel">
             <div className="form-heading"><span className="form-kicker">ACCOUNT ACCESS</span>
-              <h2>{mode === 'forgot' ? 'Reset your password' : 'Sign in to your account'}</h2>
-              <p>{mode === 'forgot' ? 'Enter your email and we will send password reset instructions.' : 'Enter your email address and password to continue.'}</p>
+              <h2>{heading}</h2><p>{description}</p>
             </div>
             <form className="auth-form" onSubmit={handleSubmit}>
+              {mode === 'signup' && <><label htmlFor="displayName">Name (optional)</label><input id="displayName" type="text" autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Your name" /></>}
               <label htmlFor="email">Email address</label>
               <input id="email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
-              {mode === 'signin' && <><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" />
-                <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-                <button className="google-button" type="button" disabled={busy} onClick={handleGoogleSignIn}><span className="google-g">G</span> Continue with Google</button>
-                <button className="text-button forgot-link" type="button" onClick={() => { setMode('forgot'); setNotice(''); setIsError(false); }}>Forgot password?</button>
+              {mode !== 'forgot' && <><label htmlFor="password">Password</label><input id="password" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === 'signup' ? 'Create a password (min. 6 characters)' : 'Enter your password'} /></>}
+              <button type="submit" disabled={busy}>{busy
+                ? (mode === 'forgot' ? 'Sending…' : mode === 'signup' ? 'Creating account…' : 'Signing in…')
+                : (mode === 'forgot' ? 'Send reset instructions' : mode === 'signup' ? 'Create account' : 'Sign in')}</button>
+              {mode === 'signin' && <><button className="google-button" type="button" disabled={busy} onClick={handleGoogleSignIn}><span className="google-g">G</span> Continue with Google</button>
+                <button className="text-button forgot-link" type="button" onClick={() => changeMode('forgot')}>Forgot password?</button>
+                <p className="mode-switch">New here? <button className="text-button" type="button" onClick={() => changeMode('signup')}>Create an account</button></p>
               </>}
-              {mode === 'forgot' && <><button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send reset instructions'}</button><button className="text-button" type="button" onClick={() => { setMode('signin'); setNotice(''); setIsError(false); }}>Back to sign in</button></>}
+              {mode === 'signup' && <p className="mode-switch">Already have an account? <button className="text-button" type="button" onClick={() => changeMode('signin')}>Sign in</button></p>}
+              {mode === 'forgot' && <button className="text-button" type="button" onClick={() => changeMode('signin')}>Back to sign in</button>}
               {notice && <p className={isError ? 'auth-notice error' : 'auth-notice'} role="status">{notice}</p>}
             </form>
             <p className="legal-note">Your API secret stays on the server and is never sent to the browser.</p>
