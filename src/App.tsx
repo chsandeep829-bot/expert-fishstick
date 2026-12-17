@@ -10,7 +10,7 @@ type ApiResult = {
   providers?: { google?: boolean; emailPassword?: boolean; passwordRecovery?: boolean };
 };
 
-type Mode = 'signin' | 'signup' | 'forgot';
+type Mode = 'signin' | 'signup' | 'forgot' | 'verify';
 
 async function readApiResult(response: Response): Promise<ApiResult> {
   const raw = await response.text();
@@ -26,6 +26,7 @@ export function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [verificationToken, setVerificationToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [isError, setIsError] = useState(false);
@@ -48,12 +49,16 @@ export function App() {
         ? '/api/auth/password-reset'
         : mode === 'signup'
           ? '/api/auth/signup'
-          : '/api/auth/signin';
+          : mode === 'verify'
+            ? '/api/auth/verify-email'
+            : '/api/auth/signin';
       const payload = mode === 'forgot'
         ? { email, continueUrl: window.location.origin + '/login' }
         : mode === 'signup'
           ? { email, password, displayName: displayName.trim() || undefined }
-          : { email, password };
+          : mode === 'verify'
+            ? { token: verificationToken.trim() }
+            : { email, password };
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -69,6 +74,13 @@ export function App() {
 
       if (mode === 'forgot') {
         setNotice(result.message || 'If an account exists for this email, password reset instructions have been sent.');
+      } else if (mode === 'signup') {
+        setMode('verify');
+        setNotice(result.message || 'Account created. Check your email for the verification token, then enter it below.');
+      } else if (mode === 'verify') {
+        setMode('signin');
+        setVerificationToken('');
+        setNotice(result.message || 'Email verified. You can now sign in.');
       } else {
         setSignedInEmail(result.user?.email || email);
         setPassword('');
@@ -131,10 +143,12 @@ export function App() {
 
   const heading = mode === 'forgot'
     ? 'Reset your password'
+    : mode === 'verify' ? 'Verify your email'
     : mode === 'signup' ? 'Create your account' : 'Sign in to your account';
 
   const description = mode === 'forgot'
     ? 'Enter your email and we will send password reset instructions.'
+    : mode === 'verify' ? 'Enter the verification token sent to your email address.'
     : mode === 'signup' ? 'Create an account to get started with Expert Fishstick.'
     : 'Enter your email address and password to continue.';
 
@@ -160,18 +174,19 @@ export function App() {
             </div>
             <form className="auth-form" onSubmit={handleSubmit}>
               {mode === 'signup' && <><label htmlFor="displayName">Name (optional)</label><input id="displayName" type="text" autoComplete="name" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Your name" /></>}
-              <label htmlFor="email">Email address</label>
-              <input id="email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
-              {mode !== 'forgot' && <><label htmlFor="password">Password</label><input id="password" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === 'signup' ? 'Create a password (min. 6 characters)' : 'Enter your password'} /></>}
+              {mode !== 'verify' && <><label htmlFor="email">Email address</label>
+              <input id="email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></>}
+              {mode === 'verify' && <><label htmlFor="verificationToken">Email verification token</label><input id="verificationToken" type="text" autoComplete="one-time-code" required value={verificationToken} onChange={e => setVerificationToken(e.target.value)} placeholder="Paste your verification token" /></>}
+              {mode !== 'forgot' && mode !== 'verify' && <><label htmlFor="password">Password</label><input id="password" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === 'signup' ? 'Create a password (min. 6 characters)' : 'Enter your password'} /></>}
               <button type="submit" disabled={busy}>{busy
-                ? (mode === 'forgot' ? 'Sending…' : mode === 'signup' ? 'Creating account…' : 'Signing in…')
-                : (mode === 'forgot' ? 'Send reset instructions' : mode === 'signup' ? 'Create account' : 'Sign in')}</button>
+                ? (mode === 'forgot' ? 'Sending…' : mode === 'verify' ? 'Verifying…' : mode === 'signup' ? 'Creating account…' : 'Signing in…')
+                : (mode === 'forgot' ? 'Send reset instructions' : mode === 'verify' ? 'Verify email' : mode === 'signup' ? 'Create account' : 'Sign in')}</button>
               {mode === 'signin' && <><button className="google-button" type="button" disabled={busy} onClick={handleGoogleSignIn}><span className="google-g">G</span> Continue with Google</button>
                 <button className="text-button forgot-link" type="button" onClick={() => changeMode('forgot')}>Forgot password?</button>
                 <p className="mode-switch">New here? <button className="text-button" type="button" onClick={() => changeMode('signup')}>Create an account</button></p>
               </>}
               {mode === 'signup' && <p className="mode-switch">Already have an account? <button className="text-button" type="button" onClick={() => changeMode('signin')}>Sign in</button></p>}
-              {mode === 'forgot' && <button className="text-button" type="button" onClick={() => changeMode('signin')}>Back to sign in</button>}
+              {(mode === 'forgot' || mode === 'verify') && <button className="text-button" type="button" onClick={() => changeMode('signin')}>Back to sign in</button>}
               {notice && <p className={isError ? 'auth-notice error' : 'auth-notice'} role="status">{notice}</p>}
             </form>
             <p className="legal-note">Your API secret stays on the server and is never sent to the browser.</p>
