@@ -9,6 +9,8 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   SANDEEP_AUTH_BASE_URL: string;
   SANDEEP_AUTH_KEY: string;
+  SANDEEP_AUTH_API_KEY: string;
+  SANDEEP_AUTH_API_SECRET: string;
 }
 
 export default {
